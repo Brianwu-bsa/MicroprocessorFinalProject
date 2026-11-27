@@ -221,6 +221,16 @@ The network is called from C following the ARM calling convention (AAPCS): argum
 int16_t nn_predict(const int16_t *weights, const int16_t *pearson, int16_t *scratch);  // returns gap10
 ```
 
+`scratch` holds 32 int16 in a fixed order: x[0..6], layer 1 [7..22], layer 2 [23..30], output [31] (see `firmware/source/nn.h`).
+
+**Testing the network:** `nn_test_run(fn, name, give_inputs)` in `firmware/source/nn_test.c` checks any version against the 22 test rows and prints the first wrong value. The C reference (`nn_ref.c`) passes 22/22. To check it on a PC:
+
+```
+python tools/gen_test_vectors.py      # only after re-exporting the model
+gcc -DNN_TEST_PC -I firmware/source tools/nn_pc_test.c firmware/source/nn_ref.c firmware/source/nn_test.c -o nn_pc_test
+./nn_pc_test
+```
+
 ## Course requirements checklist
 
 | Requirement | How we meet it |

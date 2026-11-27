@@ -2,3 +2,5 @@
 training/eccc/
 __pycache__/
 ISSUE_DRAFT_*.md
+nn_pc_test
+nn_pc_test.exe
