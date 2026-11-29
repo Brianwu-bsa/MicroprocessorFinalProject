@@ -2,7 +2,7 @@
  * nn_pc_test.c - Run the C reference network against the test vectors on a PC.
  *
  * Build and run from the repo root (needs gcc):
- *   gcc -DNN_TEST_PC -I firmware/source tools/nn_pc_test.c firmware/source/nn_ref.c firmware/source/nn_test.c -o nn_pc_test
+ *   gcc -DNN_TEST_PC -I firmware/heat_island/source tools/nn_pc_test.c firmware/heat_island/source/nn_ref.c firmware/heat_island/source/nn_test.c -o nn_pc_test
  *   ./nn_pc_test
  *
  * A "stub" version (returns 0, writes nothing) is also run, to show what failures look like.

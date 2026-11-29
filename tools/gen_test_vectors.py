@@ -4,8 +4,8 @@
 Usage (from the repo root):  python tools/gen_test_vectors.py
 
 Writes:
-  firmware/source/test_vectors.h  weights blob + 22 test rows with every intermediate value
-  firmware/source/model.h         copy of model/model.h (tables and scaling constants)
+  firmware/heat_island/source/test_vectors.h  weights blob + 22 test rows with every intermediate value
+  firmware/heat_island/source/model.h         copy of model/model.h (tables and scaling constants)
 
 Expected values per row are in scratch order:
   [0..6] x inputs, [7..22] layer 1, [23..30] layer 2, [31] output y.
@@ -17,7 +17,7 @@ import struct
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL = os.path.join(ROOT, "model")
-OUT = os.path.join(ROOT, "firmware", "source")
+OUT = os.path.join(ROOT, "firmware", "heat_island", "source")
 
 blob = open(os.path.join(MODEL, "weights.bin"), "rb").read()
 weights = struct.unpack(f"<{len(blob) // 2}h", blob)

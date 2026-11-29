@@ -20,6 +20,7 @@
 #include "pin_mux.h"
 #include "clock_config.h"
 #include "board.h"
+#include "peripherals.h"
 #include "fsl_debug_console.h"
 
 #include "nn.h"
@@ -72,9 +73,14 @@ static void quick_test(int row)
 
 int main(void)
 {
+    /* Same start-up as the MCUXpresso wizard's main. BOARD_InitBootPeripherals()
+     * runs whatever ConfigTools sets up (e.g. Shub's PIT, later). */
     BOARD_InitBootPins();
     BOARD_InitBootClocks();
+    BOARD_InitBootPeripherals();
+#ifndef BOARD_INIT_DEBUG_CONSOLE_PERIPHERAL
     BOARD_InitDebugConsole();
+#endif
 
     PRINTF("\r\n=== nn.s test, mode %d ===\r\n", TEST_MODE);
 

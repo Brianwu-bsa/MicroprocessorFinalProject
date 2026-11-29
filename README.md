@@ -222,13 +222,13 @@ The network is called from C following the ARM calling convention (AAPCS): argum
 int16_t nn_predict(const int16_t *weights, const int16_t *pearson, int16_t *scratch);  // returns gap10
 ```
 
-`scratch` holds 32 int16 in a fixed order: x[0..6], layer 1 [7..22], layer 2 [23..30], output [31] (see `firmware/source/nn.h`).
+`scratch` holds 32 int16 in a fixed order: x[0..6], layer 1 [7..22], layer 2 [23..30], output [31] (see `firmware/heat_island/source/nn.h`).
 
-**Testing the network:** `nn_test_run(fn, name, give_inputs)` in `firmware/source/nn_test.c` checks any version against the 22 test rows and prints the first wrong value. The C reference (`nn_ref.c`) passes 22/22. To check it on a PC:
+**Testing the network:** `nn_test_run(fn, name, give_inputs)` in `firmware/heat_island/source/nn_test.c` checks any version against the 22 test rows and prints the first wrong value. The C reference (`nn_ref.c`) passes 22/22. To check it on a PC:
 
 ```
 python tools/gen_test_vectors.py      # only after re-exporting the model
-gcc -DNN_TEST_PC -I firmware/source tools/nn_pc_test.c firmware/source/nn_ref.c firmware/source/nn_test.c -o nn_pc_test
+gcc -DNN_TEST_PC -I firmware/heat_island/source tools/nn_pc_test.c firmware/heat_island/source/nn_ref.c firmware/heat_island/source/nn_test.c -o nn_pc_test
 ./nn_pc_test
 ```
 
@@ -236,21 +236,14 @@ gcc -DNN_TEST_PC -I firmware/source tools/nn_pc_test.c firmware/source/nn_ref.c 
 
 **One person (Brian) creates the project once and commits it. The other person imports it.** Steps marked *(Lab N)* are the same as in that lab; steps marked *(unverified)* haven't been tried yet.
 
-### A. Create the project (Brian, once)
+### A. The project (done)
 
-1. Open MCUXpresso with your usual workspace. The FRDM-K64F SDK should already be installed from Lab 1.
-2. In the Quickstart Panel (bottom left), click **New project…**, pick the **frdmk64f** board, then **Next**. *(Labs 2, 6)*
-3. **Project name:** `heat_island`.
-4. **Untick "Use default location"** and set the location to the repo's firmware folder, for example
-   `C:\Users\TryHarder\Desktop\Pythoncode\MicroprocessorFinalProject\firmware`. *(unverified)*
-5. **Drivers: tick `pit`** (as in Lab 6), plus **`gpio`, `port`, `i2c`**. Leave `clock`, `common`, `uart` and the other defaults ticked.
-6. **SDK Debug Console: UART.** *(Lab 1)*
-7. On **Advanced Settings**, **clear "Redirect SDK PRINTF to C library printf"**, then **Finish**. *(Lab 1)*
-8. **Delete the wizard's main file `firmware\source\heat_island.c`.** Our `nn_test_main.c` already has `main()`, and two `main`s won't link. Keep the other generated files.
-9. Build with the hammer icon. It should build with no errors.
-10. Commit the new project files (`.project`, `.cproject`, `board/`, `drivers/`, `startup/` and so on) and push. `Debug/` and `Release/` are gitignored.
+**The project is already in the repo at `firmware\heat_island\`.** All our code is in `firmware\heat_island\source\`. For the record, it was made like this:
 
-**If step 4 fails** (the wizard won't use a folder that already has files): create the project in your normal workspace instead. Then copy everything from `firmware\source\` into the new project's `source\` folder and do step 8.
+- **New project…** → **frdmk64f** → name `heat_island`, location `firmware\` (the wizard adds the `heat_island` folder itself). *(Labs 2, 6)*
+- Drivers ticked: **`pit`**, `gpio`, `port`, `i2c`, plus the defaults (`clock`, `common`, `uart`, `smc`, `adc16`). *(Lab 6)*
+- SDK Debug Console: **UART**. *(Lab 1)*
+- The wizard's `heat_island.c` (Hello World `main`) was deleted. `nn_test_main.c` is the `main` for now.
 
 ### B. Import the project (Shub)
 
@@ -258,9 +251,11 @@ gcc -DNN_TEST_PC -I firmware/source tools/nn_pc_test.c firmware/source/nn_ref.c 
 2. In MCUXpresso: **File → Import… → General → Existing Projects into Workspace**. *(unverified)*
 3. Root directory: the repo's `firmware` folder. Tick `heat_island`. **Don't tick "Copy projects into workspace"**, so you keep editing the repo's files.
 
+Brian: if your MCUXpresso workspace has its own copy of `heat_island`, delete that copy from the workspace (**not** from disk) and import the repo's one the same way.
+
 ### C. Run the network test
 
-1. In `firmware\source\nn_test_main.c`, set `TEST_MODE` (0 = quick, one row; 1 = steps 1–4; 2 = steps 5–6).
+1. In `firmware\heat_island\source\nn_test_main.c`, set `TEST_MODE` (0 = quick, one row; 1 = steps 1–4; 2 = steps 5–6).
 2. Build, then **Debug** (the bug icon). Open a serial terminal at **115200, 8N1** on the board's COM port. *(Lab 1)*
 3. Quick mode prints every scratch slot as expected / got. To step through the assembly: put a breakpoint on the `nn_predict(...)` line, then **Step Into (F5)** goes into `nn.s`. *(Lab 6)*
 4. **Watch values change:** the **Registers** tab shows r0–r12, sp, lr and pc. In the **Memory** tab, click **+** and type the address of `scratch` (or try `&scratch`). Set the cell size to 2 bytes to see int16 values. *(Labs 1, 2, 3)*
@@ -276,7 +271,7 @@ Same as Lab 6: **ConfigTools → Peripherals → Components → Peripheral drive
 - **The debug console and our serial packets share the same UART** (the OpenSDA USB port). That's fine for the test program. Once the PC sender is running, `PRINTF` text would mix into the binary packets, so the final firmware prints only `'R'` result packets. See open questions.
 - **Assembly files must end in `.s`** and go in the `source` folder. *(Labs 2, 6, 7)*
 - **To check `nn.s` syntax without the board,** run MCUXpresso's assembler on it, from the repo root:
-  `arm-none-eabi-as -mcpu=cortex-m4 -mthumb firmware/source/nn.s -o nn.o`
+  `arm-none-eabi-as -mcpu=cortex-m4 -mthumb firmware/heat_island/source/nn.s -o nn.o`
   The assembler is in MCUXpresso's `ide\plugins\com.nxp.mcuxpresso.tools.win32_*\tools\bin` folder.
 
 ## Course requirements checklist
