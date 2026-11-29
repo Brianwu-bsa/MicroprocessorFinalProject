@@ -4,3 +4,6 @@ __pycache__/
 ISSUE_DRAFT_*.md
 nn_pc_test
 nn_pc_test.exe
+# MCUXpresso build output
+firmware/Debug/
+firmware/Release/
