@@ -34,10 +34,11 @@ The assignment asks for 100 lines of assembly for the project as a whole, not pe
 6. [Fixed-point format (Q4.11)](#fixed-point-format-q411)
 7. [Serial protocol](#serial-protocol)
 8. [Shared memory contract](#shared-memory-contract)
-9. [Course requirements checklist](#course-requirements-checklist)
-10. [Plan and timeline](#plan-and-timeline)
-11. [Open questions](#open-questions)
-12. [References](#references)
+9. [Firmware setup (MCUXpresso)](#firmware-setup-mcuxpresso)
+10. [Course requirements checklist](#course-requirements-checklist)
+11. [Plan and timeline](#plan-and-timeline)
+12. [Open questions](#open-questions)
+13. [References](#references)
 
 ## The problem
 
@@ -231,6 +232,53 @@ gcc -DNN_TEST_PC -I firmware/source tools/nn_pc_test.c firmware/source/nn_ref.c 
 ./nn_pc_test
 ```
 
+## Firmware setup (MCUXpresso)
+
+**One person (Brian) creates the project once and commits it. The other person imports it.** Steps marked *(Lab N)* are the same as in that lab; steps marked *(unverified)* haven't been tried yet.
+
+### A. Create the project (Brian, once)
+
+1. Open MCUXpresso with your usual workspace. The FRDM-K64F SDK should already be installed from Lab 1.
+2. In the Quickstart Panel (bottom left), click **New project…**, pick the **frdmk64f** board, then **Next**. *(Labs 2, 6)*
+3. **Project name:** `heat_island`.
+4. **Untick "Use default location"** and set the location to the repo's firmware folder, for example
+   `C:\Users\TryHarder\Desktop\Pythoncode\MicroprocessorFinalProject\firmware`. *(unverified)*
+5. **Drivers: tick `pit`** (as in Lab 6), plus **`gpio`, `port`, `i2c`**. Leave `clock`, `common`, `uart` and the other defaults ticked.
+6. **SDK Debug Console: UART.** *(Lab 1)*
+7. On **Advanced Settings**, **clear "Redirect SDK PRINTF to C library printf"**, then **Finish**. *(Lab 1)*
+8. **Delete the wizard's main file `firmware\source\heat_island.c`.** Our `nn_test_main.c` already has `main()`, and two `main`s won't link. Keep the other generated files.
+9. Build with the hammer icon. It should build with no errors.
+10. Commit the new project files (`.project`, `.cproject`, `board/`, `drivers/`, `startup/` and so on) and push. `Debug/` and `Release/` are gitignored.
+
+**If step 4 fails** (the wizard won't use a folder that already has files): create the project in your normal workspace instead. Then copy everything from `firmware\source\` into the new project's `source\` folder and do step 8.
+
+### B. Import the project (Shub)
+
+1. `git pull`.
+2. In MCUXpresso: **File → Import… → General → Existing Projects into Workspace**. *(unverified)*
+3. Root directory: the repo's `firmware` folder. Tick `heat_island`. **Don't tick "Copy projects into workspace"**, so you keep editing the repo's files.
+
+### C. Run the network test
+
+1. In `firmware\source\nn_test_main.c`, set `TEST_MODE` (0 = quick, one row; 1 = steps 1–4; 2 = steps 5–6).
+2. Build, then **Debug** (the bug icon). Open a serial terminal at **115200, 8N1** on the board's COM port. *(Lab 1)*
+3. Quick mode prints every scratch slot as expected / got. To step through the assembly: put a breakpoint on the `nn_predict(...)` line, then **Step Into (F5)** goes into `nn.s`. *(Lab 6)*
+4. **Watch values change:** the **Registers** tab shows r0–r12, sp, lr and pc. In the **Memory** tab, click **+** and type the address of `scratch` (or try `&scratch`). Set the cell size to 2 bytes to see int16 values. *(Labs 1, 2, 3)*
+
+### D. Adding the PIT (Shub, later, issue step 4)
+
+Same as Lab 6: **ConfigTools → Peripherals → Components → Peripheral drivers → add PIT**, untick **"start channel"**, then **Update Code**.
+
+**Only one person runs ConfigTools at a time, and commits right after.** It regenerates `pin_mux.c` and `peripherals.c`, and two people regenerating them at once causes merge conflicts.
+
+### Gotchas
+
+- **The debug console and our serial packets share the same UART** (the OpenSDA USB port). That's fine for the test program. Once the PC sender is running, `PRINTF` text would mix into the binary packets, so the final firmware prints only `'R'` result packets. See open questions.
+- **Assembly files must end in `.s`** and go in the `source` folder. *(Labs 2, 6, 7)*
+- **To check `nn.s` syntax without the board,** run MCUXpresso's assembler on it, from the repo root:
+  `arm-none-eabi-as -mcpu=cortex-m4 -mthumb firmware/source/nn.s -o nn.o`
+  The assembler is in MCUXpresso's `ide\plugins\com.nxp.mcuxpresso.tools.win32_*\tools\bin` folder.
+
 ## Course requirements checklist
 
 | Requirement | How we meet it |
@@ -274,6 +322,7 @@ docs/         Charts, diagrams and the report
 
 - Which day is our in-class presentation, Dec 8 or Dec 11?
 - Does the professor expect *each* partner to write assembly, or just the project as a whole?
+- `PRINTF` and our binary packets share one UART. Do we drop `PRINTF` in the final build, or move the packets to a second UART (needs a USB-serial adapter)?
 - What sample period should the PIT use for the demo (for example every 2 seconds), and what threshold makes a good demo?
 
 ## References
