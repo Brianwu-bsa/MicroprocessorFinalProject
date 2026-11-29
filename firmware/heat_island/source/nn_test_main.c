@@ -64,7 +64,9 @@ static void quick_test(int row)
     PRINTF("slot     expected      got\r\n");
     for (int i = 0; i < NN_SCRATCH_LEN; i++) {
         int ok = scratch[i] == v->expect[i];
-        PRINTF("%s_%-2d  %8d %8d  %s\r\n", slot_stage(i), slot_index(i), v->expect[i], scratch[i],
+        /* No "-" flags here: the SDK PRINTF (PRINTF_ADVANCED_ENABLE 0) can't parse them
+         * and then reads the wrong arguments. Plain widths like %8d are fine. */
+        PRINTF("%s_%2d  %8d %8d  %s\r\n", slot_stage(i), slot_index(i), v->expect[i], scratch[i],
                ok ? "" : (scratch[i] == (int16_t)0x5A5A ? "<- never written" : "<- WRONG"));
     }
     PRINTF("gap10    %8d %8d  %s\r\n", v->gap10, gap10, gap10 == v->gap10 ? "" : "<- WRONG");
