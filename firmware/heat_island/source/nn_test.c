@@ -62,13 +62,13 @@ int nn_test_run(nn_fn_t fn, const char *name, int give_inputs)
         if (bad >= 0) {
             char slot[8];
             slot_name(bad, slot);
-            OUT("row %2d (%s): %s expected %d, got %d%s\r\n", r, v->time, slot,
-                v->expect[bad], scratch[bad],
+            OUT("row %2d (%s): %s expected %s%d, got %s%d%s\r\n", r, v->time, slot,
+                SIGNED(v->expect[bad]), SIGNED(scratch[bad]),
                 scratch[bad] == (int16_t)UNWRITTEN ? " (never written)" : "");
             failed++;
         } else if (gap10 != v->gap10) {
-            OUT("row %2d (%s): layers OK but gap10 expected %d, got %d\r\n",
-                r, v->time, v->gap10, gap10);
+            OUT("row %2d (%s): layers OK but gap10 expected %s%d, got %s%d\r\n",
+                r, v->time, SIGNED(v->gap10), SIGNED(gap10));
             failed++;
         }
     }

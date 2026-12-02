@@ -8,6 +8,11 @@
 
 #include "nn.h"
 
+/* The SDK PRINTF (PRINTF_ADVANCED_ENABLE 0) prints a negative %d as a huge unsigned
+ * number (-27 -> 4294967269). SIGNED(v) expands to TWO arguments for "%s%d":
+ * the sign as text, then the magnitude.  Example: PRINTF("%s%d", SIGNED(-27)) -> -27 */
+#define SIGNED(v) ((v) < 0 ? "-" : ""), ((v) < 0 ? -(int)(v) : (int)(v))
+
 /* Runs fn on every test row and prints the first wrong value of each failing row.
  * give_inputs = 1: scratch[0..6] is pre-filled with the correct inputs and x is not
  *                  checked, so the layers can be tested before input scaling exists.

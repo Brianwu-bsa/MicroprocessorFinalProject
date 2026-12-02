@@ -27,7 +27,7 @@
 #include "nn_test.h"
 #include "test_vectors.h"
 
-#define TEST_MODE 0
+#define TEST_MODE 1
 #define TEST_ROW  0
 
 #if TEST_MODE == 0
@@ -56,20 +56,22 @@ static void quick_test(int row)
         scratch[i] = (i < NN_SCRATCH_H1) ? v->expect[i] : (int16_t)0x5A5A;
 
     PRINTF("\r\nQuick test, row %d (%s)\r\n", row, v->time);
-    PRINTF("pearson = %d %d %d hour %d doy %d\r\n",
-           v->pearson[0], v->pearson[1], v->pearson[2], v->pearson[3], v->pearson[4]);
+    PRINTF("pearson = %s%d %s%d %s%d hour %d doy %d\r\n",
+           SIGNED(v->pearson[0]), SIGNED(v->pearson[1]), SIGNED(v->pearson[2]),
+           v->pearson[3], v->pearson[4]);
 
     int16_t gap10 = nn_predict(NN_TEST_WEIGHTS, v->pearson, scratch);   /* <- breakpoint here */
 
-    PRINTF("slot     expected      got\r\n");
     for (int i = 0; i < NN_SCRATCH_LEN; i++) {
         int ok = scratch[i] == v->expect[i];
         /* No "-" flags here: the SDK PRINTF (PRINTF_ADVANCED_ENABLE 0) can't parse them
-         * and then reads the wrong arguments. Plain widths like %8d are fine. */
-        PRINTF("%s_%2d  %8d %8d  %s\r\n", slot_stage(i), slot_index(i), v->expect[i], scratch[i],
+         * and then reads the wrong arguments. SIGNED() handles negative numbers. */
+        PRINTF("%s_%2d   expected %s%d, got %s%d  %s\r\n", slot_stage(i), slot_index(i),
+               SIGNED(v->expect[i]), SIGNED(scratch[i]),
                ok ? "" : (scratch[i] == (int16_t)0x5A5A ? "<- never written" : "<- WRONG"));
     }
-    PRINTF("gap10    %8d %8d  %s\r\n", v->gap10, gap10, gap10 == v->gap10 ? "" : "<- WRONG");
+    PRINTF("gap10   expected %s%d, got %s%d  %s\r\n", SIGNED(v->gap10), SIGNED(gap10),
+           gap10 == v->gap10 ? "" : "<- WRONG");
 }
 #endif
 
