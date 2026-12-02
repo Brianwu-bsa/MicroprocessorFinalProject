@@ -11,6 +11,7 @@
  *       shows each value as you strh it.
  *   1 = all 22 rows, inputs given      (issue steps 1-4)
  *   2 = all 22 rows, full test         (issue steps 5-6)
+ *   3 = BENCHMARK: cycles per call for assembly vs C (-O0 and -O2), see nn_bench.c
  *
  * The C reference runs first in modes 1 and 2, to prove the test itself works
  * on the board.
@@ -26,6 +27,7 @@
 #include "nn.h"
 #include "nn_test.h"
 #include "test_vectors.h"
+#include "nn_bench.h"
 
 #define TEST_MODE 1
 #define TEST_ROW  0
@@ -90,6 +92,8 @@ int main(void)
 
 #if TEST_MODE == 0
     quick_test(TEST_ROW);
+#elif TEST_MODE == 3
+    nn_bench_run();
 #else
     nn_test_run(nn_predict_c, "C reference", TEST_MODE == 1);
     nn_test_run(nn_predict, "assembly", TEST_MODE == 1);
