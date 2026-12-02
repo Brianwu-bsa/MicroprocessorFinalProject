@@ -170,7 +170,7 @@ nn_predict:
         add r0, r6, #46 @ skip over last layer's input to its output
         add r1, r4, #538 @ W + 266 (from W1) + 2 (halfword) * (8 (n_out) * 16 (n_in) + 8 (bias or n_out)) = 538
         add r2, r6, #62 @ 46 + 16 (from previous layer's output, also n_in)
-        ldr r3, =0x00000108
+        ldr r3, =0x00000108 @ layer 3: n_in = 8, n_out = 1, ReLU off
         bl dense_layer
 
 

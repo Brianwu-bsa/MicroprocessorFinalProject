@@ -29,7 +29,7 @@
 #include "test_vectors.h"
 #include "nn_bench.h"
 
-#define TEST_MODE 1
+#define TEST_MODE 3
 #define TEST_ROW  0
 
 #if TEST_MODE == 0
