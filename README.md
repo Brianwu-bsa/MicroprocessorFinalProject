@@ -15,7 +15,7 @@ These are the parts we can choose to write ourselves, ranked from easiest to har
 | 3 | PC sender script (weights + Pearson samples) | Python | AI (Claude) | pyserial plus building packet bytes |
 | 4 | Serial receive: RX interrupt handler, ring buffer, packet parser, XOR checksum | C | AI (Claude) | A state machine, but easy to debug with `printf` in C |
 | 5 | DHT20 sensor driver over I2C | C | AI (Claude) | Short code, but wiring and pull-up problems are hard to spot |
-| 6a | PIT timer + interrupt handler that sets `sample_ready` (ConfigTools, same as Lab 6) | C | Shub | Lab 6 almost as is |
+| 6a | PIT interrupt handler: clear the flag, set `sample_ready` (`pit_handler.s`). The PIT setup (`pit.c`) is AI-written C | Assembly | Shub | Lab 6's handler, written with Lab 7's register writes |
 | 6b | RGB LED driver: `led_init`, `led_set(color)` (clock gate, pin mux, direction, active low) | Assembly | Shub | Lab 7 extended to three colours and one argument; if a register is wrong, nothing happens and there's no error |
 | 7 | Neural network inference: input scaling, 3 dense layers, ReLU, output scaling | Assembly | Brian | The biggest block (about 100 lines), but it's pure math, and `test_vectors.csv` shows which layer is wrong |
 | 8 (hardest) | UART register setup (clock gate, pin mux, baud rate, NVIC) | Assembly | Dropped: C via the SDK | One wrong register bit and nothing works at all, with no error. |
@@ -55,7 +55,7 @@ flowchart LR
     PC["Laptop<br/>Pearson weather<br/>(hourly)"] -- "UART packets" --> RX["Serial RX<br/>(C)"]
     RX --> BUF["Shared RAM<br/>weights + sample"]
     BUF --> NN["Neural network<br/>(assembly, Brian)"]
-    PIT["PIT timer<br/>interrupt<br/>(C, Shub)"] --> MAIN
+    PIT["PIT timer<br/>interrupt<br/>(assembly, Shub)"] --> MAIN
     DHT["DHT20 sensor<br/>(I2C)"] --> MAIN["Main loop<br/>hot-spot decision"]
     NN -- "expected gap" --> MAIN
     MAIN --> LED["RGB LED<br/>(assembly, Shub)"]
@@ -75,7 +75,8 @@ Every sample period:
 |---|---|
 | Green | Normal |
 | Red | Hot spot |
-| Blue | Waiting for weights or Pearson data |
+| Blue | Waiting for the first Pearson sample |
+| Magenta (red + blue) | Sensor error: the DHT20 isn't answering |
 
 We build it in three steps, each one a working version:
 
@@ -93,14 +94,24 @@ We build it in three steps, each one a working version:
 | Breadboard and jumper wires | |
 | USB cable | Power, programming and serial (OpenSDA virtual COM port) |
 
-**Peripherals used (the course asks for at least 3):**
+**Peripherals used (the course asks for at least 3 from its list a–j):**
 
-1. **UART**, both sending and receiving: Pearson data and weights in, results out.
-2. **I2C**: the DHT20 sensor.
-3. **GPIO**: the RGB LED.
-4. **PIT timer**: the sampling interrupt.
+1. **(a) Serial communication**, both sending and receiving: Pearson data and weights in, results out (UART0).
+2. **(b) Onboard LED**: the RGB LED (GPIO).
+3. **(d) External sensor**: the DHT20, over I2C.
 
-**DHT20 notes (from memory, to check against the datasheet):** I2C address 0x38, power from 3.3 V. To measure, send 0xAC 0x33 0x00, wait about 80 ms, then read 7 bytes. Humidity and temperature are 20-bit raw values divided by 2²⁰.
+Also used, but not on the course's list: the **PIT timer** (the sampling interrupt).
+
+**DHT20 wiring** (Arduino header J2, I2C0, the same bus as the on-board accelerometer):
+
+| DHT20 pin | Board |
+|---|---|
+| VDD | 3.3 V |
+| GND | GND |
+| SDA | J2 pin 18 (PTE25, I2C0_SDA) |
+| SCL | J2 pin 20 (PTE24, I2C0_SCL) |
+
+The driver (`dht20.c`) follows the datasheet: I2C address 0x38; send 0xAC 0x33 0x00, wait 80 ms, read 7 bytes (status, 20-bit humidity, 20-bit temperature, CRC-8). It sets the pins up in code, so ConfigTools doesn't need to know about them. **Check the wiring first with `RUN_SENSOR_TEST`** (part E below).
 
 ## Dataset
 
@@ -201,7 +212,7 @@ The UART runs over the OpenSDA USB virtual COM port. Every packet:
 |---|---|---|
 | `'W'` | PC → board | `weights.bin` as is (556 bytes) |
 | `'S'` | PC → board | Pearson sample: 5 × int16 (temp10, rh10, wind10, hour, day of year), 10 bytes |
-| `'R'` | board → PC | Result: block temp10, expected gap10, measured gap10, hot-spot flag |
+| `'R'` | board → PC | Result, 7 bytes: int16 block temp10, int16 expected gap10, int16 measured gap10, uint8 flag (0 normal, 1 hot spot, 2 sensor error) |
 
 A packet with a bad checksum or the wrong length is dropped. The parser then looks for the next `0xAA`.
 
@@ -210,11 +221,13 @@ A packet with a bad checksum or the wrong length is dropped. The parser then loo
 The serial code and the network never call each other. They only share these buffers, so each part can be built and tested alone.
 
 ```c
-extern int16_t nn_weights[5 + 273];   // filled from a 'W' packet; header first
+extern int16_t nn_weights[5 + 273];   // starts as the trained weights; a 'W' packet replaces them
 extern volatile int16_t pearson[5];   // filled from an 'S' packet
 extern volatile uint8_t sample_ready; // PIT interrupt sets 1; main loop clears it
 extern volatile uint8_t pearson_ready; // parser sets 1 when a new 'S' packet arrives
 ```
+
+These are declared in `firmware/heat_island/source/shared.h`.
 
 The network is called from C following the ARM calling convention (AAPCS): arguments in r0–r3, result in r0, r4–r11 saved by the function.
 
@@ -243,7 +256,7 @@ gcc -DNN_TEST_PC -I firmware/heat_island/source tools/nn_pc_test.c firmware/heat
 - **New project…** → **frdmk64f** → name `heat_island`, location `firmware\` (the wizard adds the `heat_island` folder itself). *(Labs 2, 6)*
 - Drivers ticked: **`pit`**, `gpio`, `port`, `i2c`, plus the defaults (`clock`, `common`, `uart`, `smc`, `adc16`). *(Lab 6)*
 - SDK Debug Console: **UART**. *(Lab 1)*
-- The wizard's `heat_island.c` (Hello World `main`) was deleted. `nn_test_main.c` is the `main` for now.
+- The wizard's `heat_island.c` (Hello World `main`) was deleted. `main.c` holds `main()`; `RUN_MODE` in it picks the program (part C).
 
 ### B. Import the project (Shub)
 
@@ -255,20 +268,39 @@ Brian: if your MCUXpresso workspace has its own copy of `heat_island`, delete th
 
 ### C. Run the network test
 
-1. In `firmware\heat_island\source\nn_test_main.c`, set `TEST_MODE` (0 = quick, one row; 1 = steps 1–4; 2 = steps 5–6).
+1. In `firmware\heat_island\source\main.c`, set `RUN_MODE` to `RUN_NN_QUICK` (one row), `RUN_NN_INPUTS` (steps 1–4), `RUN_NN_FULL` (steps 5–6) or `RUN_NN_BENCH` (cycle counts). **Commit it as `RUN_APP`.**
 2. Build, then **Debug** (the bug icon). Open a serial terminal at **115200, 8N1** on the board's COM port. *(Lab 1)*
 3. Quick mode prints every scratch slot as expected / got. To step through the assembly: put a breakpoint on the `nn_predict(...)` line, then **Step Into (F5)** goes into `nn.s`. *(Lab 6)*
 4. **Watch values change:** the **Registers** tab shows r0–r12, sp, lr and pc. In the **Memory** tab, click **+** and type the address of `scratch` (or try `&scratch`). Set the cell size to 2 bytes to see int16 values. *(Labs 1, 2, 3)*
 
-### D. Adding the PIT (Shub, later, issue step 4)
+### D. The PIT (no ConfigTools needed)
 
-Same as Lab 6: **ConfigTools → Peripherals → Components → Peripheral drivers → add PIT**, untick **"start channel"**, then **Update Code**.
+**The PIT is set up in code, not in ConfigTools:** `pit_init()` in `pit.c` sets channel 0 to 2000 ms, turns its interrupt on and starts it. Shub's `PIT0_IRQHandler` in `pit_handler.s` clears the flag and sets `sample_ready`. Once that works, `PIT_READY` in `pit.h` goes to 1 (issue step 4).
 
-**Only one person runs ConfigTools at a time, and commits right after.** It regenerates `pin_mux.c` and `peripherals.c`, and two people regenerating them at once causes merge conflicts.
+**Nobody needs ConfigTools for this project.** If someone runs it anyway, commit right after: it regenerates `pin_mux.c` and `peripherals.c`, and two people regenerating them at once causes merge conflicts.
+
+### E. Run the whole node
+
+1. **Wire the DHT20** (table in "Hardware and peripherals").
+2. **Check the sensor alone:** `RUN_MODE` = `RUN_SENSOR_TEST` in `main.c`, Debug, and watch a serial terminal (115200). It prints temperature and humidity every 2 s, or says what's wrong.
+3. **Run the program:** `RUN_MODE` = `RUN_APP`, Debug, then **close the serial terminal** (only one program can open the COM port).
+4. **Start the PC sender** from the repo root (`pip install pyserial` once):
+   - `python tools/pc_sender.py` lists the serial ports.
+   - `python tools/pc_sender.py COM5 --temp 22 --doy 200 --hour 21` sends the weights, then "Pearson is 22.0 °C on a July evening" every 10 s. **Use a summer day for the indoor demo:** room temperature in December is outside the training data, and the network then expects the block to be about 2 °C *cooler* than Pearson, so everything looks like a hot spot. On a July evening at 22 °C it expects +0.1 °C, which is realistic.
+   - `python tools/pc_sender.py COM5 --replay` replays the 22 real hours from `model/test_vectors.csv` instead.
+5. The LED turns from blue to green after the first sample. **Warm the sensor with your hand:** after a sample or two it turns red, and the sender prints `HOT SPOT`.
+
+Until Shub's PIT works (`PIT_READY 0` in `pit.h`), the main loop times its samples with the CPU cycle counter, so everything else can be tested already. Until his `led.s` is done, the LED stays dark; the sender's output shows the same results.
+
+**No sensor yet?** Set `SIMULATE_SENSOR` to 1 in `app.h`. The board then fakes a block temperature around the network's expected value, from −1.0 to +3.5 °C, so the results cycle normal → hot spot → normal. Commit it as 0.
+
+**Testing without the board:**
+- `python tools/test_protocol.py` checks that the PC sender and the board's packet parser (`packet.c`, compiled with gcc) agree.
+- The network test on the PC is in "Shared memory contract" above.
 
 ### Gotchas
 
-- **The debug console and our serial packets share the same UART** (the OpenSDA USB port). That's fine for the test program. Once the PC sender is running, `PRINTF` text would mix into the binary packets, so the final firmware prints only `'R'` result packets. See open questions.
+- **The debug console and our serial packets share the same UART** (the OpenSDA USB port). That's fine: `tools/pc_sender.py` decodes packets (they start with `0xAA`, which never appears in text) and prints everything else as text, so `PRINTF` still works in the real program.
 - **Assembly files must end in `.s`** and go in the `source` folder. *(Labs 2, 6, 7)*
 - **To check `nn.s` syntax without the board,** run MCUXpresso's assembler on it, from the repo root:
   `arm-none-eabi-as -mcpu=cortex-m4 -mthumb firmware/heat_island/source/nn.s -o nn.o`
@@ -278,9 +310,10 @@ Same as Lab 6: **ConfigTools → Peripherals → Components → Peripheral drive
 
 | Requirement | How we meet it |
 |---|---|
-| At least 100 lines of GNU assembly as one functional block | Neural network inference (plus the RGB LED driver as a second assembly block) |
-| At least one interrupt | PIT timer and UART RX |
-| At least 3 peripherals (serial counts only if it sends and receives) | UART (both ways), I2C, GPIO, PIT |
+| At least 100 lines of GNU assembly as one functional block | Neural network inference, `nn.s`: 104 instruction lines (plus the LED driver and the PIT handler in assembly) |
+| At least one type of interrupt | UART RX (`serial.c`) and the PIT (`pit.c` + `pit_handler.s`) |
+| At least 3 peripherals **from the assignment's list (a–j)** | (a) serial, sending and receiving: Pearson data and weights in, results out. (b) onboard RGB LED. (d) external sensor: the DHT20. **The PIT and I2C are not on the list by themselves**, so they don't count toward the 3 |
+| Code on GitHub with proper comments, citations and GenAI declarations | Every file has a header; AI-written files say so |
 | Tied to a UN SDG | SDG 11, 13 and 3 |
 | Report (1500 words max), code on GitHub, slides | Due Mon Dec 7, 11:59 PM |
 | 5-minute presentation with live demo | Dec 8 or Dec 11 |
@@ -317,7 +350,6 @@ docs/         Charts, diagrams and the report
 
 - Which day is our in-class presentation, Dec 8 or Dec 11?
 - Does the professor expect *each* partner to write assembly, or just the project as a whole?
-- `PRINTF` and our binary packets share one UART. Do we drop `PRINTF` in the final build, or move the packets to a second UART (needs a USB-serial adapter)?
 - What sample period should the PIT use for the demo (for example every 2 seconds), and what threshold makes a good demo?
 
 ## References

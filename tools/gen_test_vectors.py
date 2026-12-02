@@ -6,6 +6,7 @@ Usage (from the repo root):  python tools/gen_test_vectors.py
 Writes:
   firmware/heat_island/source/test_vectors.h  weights blob + 22 test rows with every intermediate value
   firmware/heat_island/source/model.h         copy of model/model.h (tables and scaling constants)
+  firmware/heat_island/source/nn_tables.c     hour / day-of-year tables and the default weights
 
 Expected values per row are in scratch order:
   [0..6] x inputs, [7..22] layer 1, [23..30] layer 2, [31] output y.
@@ -96,6 +97,13 @@ t = [
     "",
     "const int16_t nn_doy_tab[732] = {",
     *[r + f"   /* day {i + 1} */" for i, r in enumerate(c_rows(doy_tab))],
+    "};",
+    "",
+    "/* The trained weights (model/weights.bin), so the board works before any 'W'",
+    " * packet arrives. Same layout: header [3,7,16,8,1], then W1 b1 W2 b2 W3 b3. */",
+    f"const int16_t nn_default_weights[{len(weights)}] = {{",
+    *["    " + ", ".join(str(v) for v in weights[i:i + 16]) + ","
+      for i in range(0, len(weights), 16)],
     "};",
     "",
 ]
