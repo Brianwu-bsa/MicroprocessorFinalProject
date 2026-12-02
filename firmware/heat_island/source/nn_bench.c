@@ -80,5 +80,5 @@ void nn_bench_run(void)
     report("assembly    ", time_fn(nn_predict),      overhead);
     report("C, as built ", time_fn(nn_predict_c),    overhead);
     report("C, -O2      ", time_fn(nn_predict_c_o2), overhead);
-    PRINTF("(C also does input/output scaling; the assembly does not yet.)\r\n");
+    PRINTF("(All versions do the full network: input scaling, 3 layers, output scaling.)\r\n");
 }

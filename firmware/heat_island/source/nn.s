@@ -59,7 +59,7 @@ dense_layer:
 
         @last 8 bits are for n_in, the next 8 bits are for n_out, the next 1 is the relu flag
         @ TODO 3a: unpack r3 into n_in (r11), n_out (r10) and the ReLU flag (r12)
-        and r11, r3, #0xFF @ mask out anything but the last 8 digits to get r11 = n_in
+        and r11, r3, #0xFF @ mask out anything but the last 8 digits to get r11 is n_in
 
         lsr r3, r3, #8 @ remove the last 8 bits to shift over n_out
 
@@ -130,6 +130,7 @@ ReLU_done:
 @ =============================================================================
         .global nn_predict
         .type nn_predict, %function
+
 nn_predict:
         push {r4-r6, lr} @ bl overwrites lr, so it must be saved; r4-r6 for keeping
         @ weights / pearson / scratch safe across the calls
@@ -144,6 +145,72 @@ nn_predict:
         @ TODO 5:  input scaling -> scratch[0..6]   (skip until step 5; the test gives x for now)
         @   x[0..2] = clamp(((raw10 - M10) * K) >> 16, -8192, 8192)
         @   x[3..6] = HOUR_TAB / DOY_TAB lookups
+
+		@ r0 = weights, r1 = pearson, r3 = scratch
+		@ apply loop unroll
+		@ for x[0] temperature
+		ldrsh r0, [r5] @ load the value into r0 (x[0]) @ pearson[0]
+		sub r0, r0, #92 @ raw10 - M10
+
+		ldr r3, =1199877 @ r3 = k, use ldr since it is too big for movw (> 2^16 - 1)
+		mul r0, r0, r3 @ (raw10 - M10) * K
+		asr r0, r0, #16 @ >> 16
+		bl clamp
+		strh r0, [r6] @ store r0 -> scratch[0] (r6)
+
+		@ for x[1] rh
+		ldrsh r0, [r5, #2] @ load the value into r0 (x[1]) @ pearson[1]
+		sub r0, r0, #683 @ raw10 - M10
+
+		ldr r3, =792886 @ r3 = k, use ldr since it is too big for movw (> 2^16 - 1)
+		mul r0, r0, r3 @ (raw10 - M10) * K
+		asr r0, r0, #16 @ >> 16
+		bl clamp
+		strh r0, [r6, #2] @ store r0 -> scratch[1] (r6)
+
+		@ for x[2] wind
+		ldrsh r0, [r5, #4] @ load the value into r0 (x[2]) @ pearson[2]
+		sub r0, r0, #165 @ raw10 - M10
+
+		ldr r3, =1451545 @ r3 = k, use ldr since it is too big for movw (> 2^16 - 1)
+		mul r0, r0, r3 @ (raw10 - M10) * K
+		asr r0, r0, #16 @ >> 16
+		bl clamp
+		strh r0, [r6, #4] @ store r0 -> scratch[2] (r6)
+
+		@ for hour
+		@ for x[3] hour
+		ldrsh r0, [r5, #6] @ load time lookup table addr
+		lsl r0, r0, #2 @ multiply by 4 (rH)
+
+		ldr r1, =nn_hour_tab @ r1 is the loopup table addr (rT)
+
+		add r3, r0, r1 @ r3 (addr of x3) = rH + rT
+		ldrsh r3, [r3] @ get the integer at addr r3
+		strh r3, [r6, #6] @ store into scratch
+		@ x[4]
+		add r3, r0, r1 @ could save 1 instr given 1 more register
+		add r3, r3, #2 @ rT + rH + 2
+		ldrsh r3, [r3]
+		strh r3, [r6, #8] @ store into scratch
+
+		@ Day of Year (DOY)
+		@ for x[5]
+		ldrsh r0, [r5, #8] @ load DOY lookup table addr
+		sub r0, r0, #1 @ [1, 366] -> [0, 365]
+		lsl r0, r0, #2 @ multiply by 4 (rH)
+
+		ldr r1, =nn_doy_tab @ r1 is the loopup table addr (rT)
+
+		add r3, r0, r1 @ r3 (addr of x3) = rH + rT
+		ldrsh r3, [r3] @ get the integer at addr r3
+		strh r3, [r6, #10] @ store into scratch
+		@ x[6]
+		add r3, r0, r1 @ could save 1 instr given 1 more register
+		add r3, r3, #2 @ rT + rH + 2
+		ldrsh r3, [r3]
+		strh r3, [r6, #12] @ store into scratch
+
 
         @ TODO 4b: layer 1, 7 -> 16, ReLU:   in = scratch,       W = weights + 10,  out = scratch + 14
         @          bl dense_layer
@@ -175,9 +242,23 @@ nn_predict:
 
 
         @ TODO 6:  gap10 = ((y * KO) >> 16) + MO10 into r0   (y is at scratch + 62)
+		ldrsh r0, [r6, #62] @ load the value into r0 at scratch + 62 (y), r0 = y
+		mov r1, #371 @ load KO into r1
+		mul r0, r0, r1 @ y * KO (r1)
+		asr r0, r0, #16 @ (y * KO) >> 16
+		add r0, r0, #6 @ (y * KO) >> 16 + MOV10
 
-        mov r0, #0 @ return value (gap10) is 0 until step 6
+        @ return value (gap10) which is already in r0
         pop {r4-r6, pc} @ restore r4-r6 and return
         .size nn_predict, . - nn_predict
 
+clamp:
+		ldr r2, =-8192 @ r2 isn't used for anything
+		cmp r0, #8192 @ > 8192 ?
+        it gt @ greater than
+        movgt r0, #8192 @ set r0 to 8192
+        cmp r0, r2 @ < -8192?
+        it lt @ less than
+        movlt r0, r2 @set r0 to -8192
+        bx lr
         .end
