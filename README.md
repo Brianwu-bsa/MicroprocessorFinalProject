@@ -22,7 +22,7 @@ These are the parts we can choose to write ourselves, ranked from easiest to har
 
 The assignment asks for 100 lines of assembly for the project as a whole, not per person. It can be split across functions as long as it forms one functional block.
 
-> **Notice:** every part not claimed by Brian or Shub in this table (including any "Open" row nobody takes) will be written with AI assistance (Claude), as the course allows. The model training and export scripts are AI-written too. Each AI-assisted file says so in its header comment, and the report lists them in the GenAI declaration.
+> **Notice:** every part not claimed by Brian or Shub in this table (including any "Open" row nobody takes) will be written with AI assistance (Claude), as the course allows. The model training and export scripts are AI-written too. Each AI-assisted file says so in its header comment (in Brian's and Shub's files: the header blocks were written by Claude, the instructions are theirs), and the report lists them in the GenAI declaration.
 
 ## Contents
 
@@ -313,7 +313,7 @@ Until Shub's PIT works (`PIT_READY 0` in `pit.h`), the main loop times its sampl
 | At least 100 lines of GNU assembly as one functional block | Neural network inference, `nn.s`: 104 instruction lines (plus the LED driver and the PIT handler in assembly) |
 | At least one type of interrupt | UART RX (`serial.c`) and the PIT (`pit.c` + `pit_handler.s`) |
 | At least 3 peripherals **from the assignment's list (a–j)** | (a) serial, sending and receiving: Pearson data and weights in, results out. (b) onboard RGB LED. (d) external sensor: the DHT20. **The PIT and I2C are not on the list by themselves**, so they don't count toward the 3 |
-| Code on GitHub with proper comments, citations and GenAI declarations | Every file has a header; AI-written files say so |
+| Code on GitHub with proper comments, citations and GenAI declarations | Every file has a header, and every AI-assisted file says so in it |
 | Tied to a UN SDG | SDG 11, 13 and 3 |
 | Report (1500 words max), code on GitHub, slides | Due Mon Dec 7, 11:59 PM |
 | 5-minute presentation with live demo | Dec 8 or Dec 11 |

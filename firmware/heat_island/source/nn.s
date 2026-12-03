@@ -9,16 +9,14 @@
 @ returns gap10 (tenths of a degree C) in r0
 @
 @ Status: complete. Matches the C reference bit for bit on all 22 test rows
-@ (TEST_MODE 2) and runs in about 2,700 cycles per call (TEST_MODE 3).
+@ (RUN_NN_FULL) and runs in about 2,700 cycles per call (RUN_NN_BENCH).
 @
 @ References: README "Fixed-point format (Q4.11)"; SEH500 Labs 3-6; ARM AAPCS
 @ (Procedure Call Standard for the Arm Architecture); ARMv7-M Architecture
 @ Reference Manual (ssat, usat, mla, ldrsh).
-@ GenAI declaration: the file layout, header and section comments were generated
-@ by Claude (Anthropic), which also tidied the comments at the end. All
-@ instructions are written by Brian (the neuron code is his step-2 code, moved
-@ into dense_layer). The step-2 version is kept in
-@ firmware/milestones/nn_step2_one_neuron.s.
+@ GenAI declaration: the header blocks (this one, the memory map and the
+@ function headers with the register tables) were written by Claude
+@ (Anthropic). All instructions and inline comments are written by Brian.
 @ =============================================================================
 
         .syntax unified
@@ -58,59 +56,68 @@
         .global dense_layer
         .type dense_layer, %function
 dense_layer:
-        push {r4-r11, lr} @ save the caller's r4-r11 and the return address
+        push {r4-r11, lr} @ push these all to the stack to retrieve later
 
-@ ---- Unpack r3 and find the biases -------------------------------------------
-        and r11, r3, #0xFF @ keep the low 8 bits: r11 = n_in
-        lsr r3, r3, #8 @ shift n_out down into the low 8 bits
-        and r10, r3, #0xFF @ r10 = n_out
-        lsr r3, r3, #8 @ shift the ReLU bit down to bit 0
-        and r12, r3, #0x01 @ r12 = ReLU flag (1 = on)
+		@ Unpack r3
+        @ last 8 bits are for n_in, the next 8 bits are for n_out, the next 1 is the relu flag
+        and r11, r3, #0xFF @ mask out anything but the last 8 bits to get r11 is n_in
 
-        mov r4, r1 @ r4 = W pointer
+        lsr r3, r3, #8 @ remove the last 8 bits to shift over n_out
 
-        mul r5, r11, r10 @ r5 = n_in * n_out (number of weights)
-        lsl r5, #1 @ * 2 bytes per weight
-        add r5, r5, r4 @ r5 = W + n_in * n_out * 2 = first bias
+        and r10, r3, #0xFF @ r10 is n_out
+
+        lsr r3, r3, #8 @ remove the last 8 bits to shift over to the relu bit
+
+        and r12, r3, #0x01 @ mask out the relu bit, r12 is relu on/off
+
+		@ Weight, bias pointer, along with weight.size (m x n)
+		@ set the weight pointer W to the start
+        mov r4, r1
+
+        mul r5, r11, r10 @ n_in * n_out = number of individual weights in the layer
+        lsl r5, #1 @ r5 * 2
+        add r5, r5, r4 @ + W (r4) = first bias
 
 neuron_loop:
-        mov r3, r0 @ back to the first input: every neuron reads all inputs
+        mov r3, r0 @ set r3 to the start since it was used as a temp register in the code above
 
-@ ---- acc = bias, moved to Q8.22 ----------------------------------------------
-        ldrsh r6, [r5], #2 @ acc = b[o], then move to the next bias
-        lsl r6, r6, #11 @ * 2048: Q4.11 -> Q8.22, the same scale as the products
+		@ set acc = bias and convert to Q8.22
+        ldrsh r6, [r5], #2 @ load the value of the bias using the address r5 into the accumulator
+        lsl r6, r6, #11 @ mul by 2048 convert Q4.11 -> Q8.22
 
-@ ---- acc += in[i] * W[o][i], n_in times --------------------------------------
-        mov r7, r11 @ input counter = n_in
+        mov r7, r11 @ set input_counter = n_in, decremented later
 input_loop:
-        ldrsh r8, [r3], #2 @ r8 = in[i], then move to in[i+1]
-        ldrsh r9, [r4], #2 @ r9 = W[o][i], then move to W[o][i+1]
-        mla r6, r8, r9, r6 @ acc = in[i] * W[o][i] + acc
-        subs r7, r7, #1 @ counter - 1, and set the flags
-        bne input_loop @ not zero yet: next input
+        ldrsh r8, [r3], #2 @ x[i]
+        ldrsh r9, [r4], #2
+        mla r6, r8, r9, r6 @ r6 (acc) = r8 (x) * r9 (w) + r6 (which is the bias in acc)
+        subs r7, r7, #1 @ decrement and set the flags
+        bne input_loop @ if not 0, loop back to input_loop and continue mla
 
-@ ---- Back to Q4.11, saturate (and ReLU), store -------------------------------
-        asr r6, r6, #11 @ arithmetic shift keeps the sign: Q8.22 -> Q4.11
+		@ convert back to Q4.11, clamp (signed saturate), ReLU, and store
+        asr r6, r6, #11 @ bit shift right with sign extension (Q8.22 -> Q4.11)
 
-        cmp r12, #1 @ ReLU on?
-        beq ReLU @ yes: use the ReLU clamp
-        ssat r6, #16, r6 @ no: clamp to the int16 range, -32768 .. 32767
-        b ReLU_done @ skip the ReLU clamp
+        cmp r12, #1 @ check if we are applying relu
+        beq ReLU @ if r12 is 1 we branch to relu
+        ssat r6, #16, r6 @ clamp to -2^(16 - 1) to 2^(16 - 1) - 1
+        b ReLU_done @ prevent fall through and skip relu if the flag is off
 
 ReLU:
-        usat r6, #15, r6 @ clamp to 0 .. 32767: saturates and applies ReLU in one step
+        usat r6, #15, r6 @ clamp to 0 to 32767 (indirectly also applies ReLU)
 ReLU_done:
-        strh r6, [r2], #2 @ out[o] = acc, then move to out[o+1]
+        strh r6, [r2], #2 @ store acc into the outputs then move to the next index.
 
-        subs r10, #1 @ neuron counter - 1, and set the flags
-        bgt neuron_loop @ neurons left: next neuron
+        subs r10, #1 @ decrement (neuron counter - 1) and set flags
+        bgt neuron_loop @ if we still have neurons (> 0) then continue looping
 
-        pop {r4-r11, pc} @ restore r4-r11 and return
+        pop {r4-r11, pc} @ restore these registers
         .size dense_layer, . - dense_layer
 
 
 @ =============================================================================
 @ nn_predict: the function C calls.
+@
+@ Steps: input scaling x[0..2], time features x[3..6] from the {sin, cos}
+@ lookup tables, the three layers, output scaling.
 @
 @ Registers kept across the bl calls (dense_layer and clamp may change r0-r3):
 @   r4 = weights      r5 = pearson      r6 = scratch
@@ -119,106 +126,109 @@ ReLU_done:
         .type nn_predict, %function
 
 nn_predict:
-        push {r4-r6, lr} @ save r4-r6 for the caller; bl overwrites lr, so save it too
+        push {r4-r6, lr} @ push these all to the stack to retrieve later
 
-        mov r4, r0 @ r4 = weights
-        mov r5, r1 @ r5 = pearson
-        mov r6, r2 @ r6 = scratch
+        @ save r0-r2 since they will be used by dense_layer into r4-r6
+        mov r4, r0 @ r4 = r0
+        mov r5, r1 @ r5 = r1
+        mov r6, r2 @ r6 = r2
 
-@ ---- Input scaling: x[0..2] = clamp(((raw10 - M10) * K) >> 16) --------------
-@ One unrolled block per input. M10 and K come from model/scaling.json.
+        @ r4 = weights, r5 = pearson, r6 = scratch
+        @ Input scaling: x[0..2] = clamp(((raw10 - M10) * K) >> 16), -8192 to 8192
+        @ apply loop unroll
 
-        @ x[0]: temperature
-        ldrsh r0, [r5] @ r0 = pearson[0] (temp10)
+        @ for x[0] temperature
+        ldrsh r0, [r5] @ load the value into r0 (x[0]) @ pearson[0]
         sub r0, r0, #92 @ raw10 - M10
-        ldr r3, =1199877 @ r3 = K (too big for a mov immediate, so ldr =)
+
+        ldr r3, =1199877 @ r3 = k, use ldr since it is too big for movw (> 2^16 - 1)
         mul r0, r0, r3 @ (raw10 - M10) * K
         asr r0, r0, #16 @ >> 16
-        bl clamp @ keep it within -8192 .. 8192
-        strh r0, [r6] @ scratch[0] = x[0]
+        bl clamp @ clamp r0 to -8192 to 8192
+        strh r0, [r6] @ store r0 -> scratch[0] (r6), scratch[0] = x[0]
 
-        @ x[1]: relative humidity
-        ldrsh r0, [r5, #2] @ r0 = pearson[1] (rh10)
+        @ for x[1] rh
+        ldrsh r0, [r5, #2] @ load the value into r0 (x[1]) @ pearson[1]
         sub r0, r0, #683 @ raw10 - M10
-        ldr r3, =792886 @ r3 = K
+
+        ldr r3, =792886 @ r3 = k, use ldr since it is too big for movw (> 2^16 - 1)
         mul r0, r0, r3 @ (raw10 - M10) * K
         asr r0, r0, #16 @ >> 16
-        bl clamp @ keep it within -8192 .. 8192
-        strh r0, [r6, #2] @ scratch[1] = x[1]
+        bl clamp @ clamp r0 to -8192 to 8192
+        strh r0, [r6, #2] @ store r0 -> scratch[1] (r6), scratch[1] = x[1]
 
-        @ x[2]: wind speed
-        ldrsh r0, [r5, #4] @ r0 = pearson[2] (wind10)
+        @ for x[2] wind
+        ldrsh r0, [r5, #4] @ load the value into r0 (x[2]) @ pearson[2]
         sub r0, r0, #165 @ raw10 - M10
-        ldr r3, =1451545 @ r3 = K
+
+        ldr r3, =1451545 @ r3 = k, use ldr since it is too big for movw (> 2^16 - 1)
         mul r0, r0, r3 @ (raw10 - M10) * K
         asr r0, r0, #16 @ >> 16
-        bl clamp @ keep it within -8192 .. 8192
-        strh r0, [r6, #4] @ scratch[2] = x[2]
+        bl clamp @ clamp r0 to -8192 to 8192
+        strh r0, [r6, #4] @ store r0 -> scratch[2] (r6), scratch[2] = x[2]
 
-@ ---- Time features: x[3..6] from the {sin, cos} lookup tables ---------------
-@ Each table row is 4 bytes (sin then cos), so row n starts at table + n * 4.
+        @ for x[3], x[4] hour of day
+        ldrsh r0, [r5, #6] @ load time lookup table value, r0 = pearson[3]
+        lsl r0, r0, #2 @ row offset = hour * 4 (rH)
 
-        @ x[3], x[4]: hour of day (row = hour)
-        ldrsh r0, [r5, #6] @ r0 = pearson[3] (hour, 0..23)
-        lsl r0, r0, #2 @ row offset = hour * 4
-        ldr r1, =nn_hour_tab @ r1 = start of the hour table
+        ldr r1, =nn_hour_tab @ r1 is the lookup table addr (rT)
 
-        add r3, r0, r1 @ r3 = address of this row's sin
-        ldrsh r3, [r3] @ r3 = sin
-        strh r3, [r6, #6] @ scratch[3] = x[3]
+        add r3, r0, r1 @ r3 (addr of this row's sin) = rH + rT
+        ldrsh r3, [r3] @ get the integer at addr r3, r3 = sin
+        strh r3, [r6, #6] @ store into scratch, scratch[3] = x[3]
 
-        add r3, r0, r1 @ r3 = address of this row again
-        add r3, r3, #2 @ + 2 bytes: this row's cos
-        ldrsh r3, [r3] @ r3 = cos
-        strh r3, [r6, #8] @ scratch[4] = x[4]
+        @ x[4]
+        add r3, r0, r1 @ could save 1 instr given 1 more register
+        add r3, r3, #2 @ rT + rH + 2, this row's cos
+        ldrsh r3, [r3] @ get integer at addr r3, r3 = cos
+        strh r3, [r6, #8] @ store into scratch, scratch[4] = x[4]
 
-        @ x[5], x[6]: day of year (row = doy - 1)
-        ldrsh r0, [r5, #8] @ r0 = pearson[4] (doy, 1..366)
-        sub r0, r0, #1 @ 1..366 -> row 0..365
-        lsl r0, r0, #2 @ row offset = row * 4
-        ldr r1, =nn_doy_tab @ r1 = start of the day-of-year table
+        @ for x[5], x[6], Day of Year (DOY)
+        ldrsh r0, [r5, #8] @ load DOY lookup table value
+        sub r0, r0, #1 @ [1, 366] -> [0, 365]
+        lsl r0, r0, #2 @ multiply by 4 (rH)
 
-        add r3, r0, r1 @ r3 = address of this row's sin
-        ldrsh r3, [r3] @ r3 = sin
-        strh r3, [r6, #10] @ scratch[5] = x[5]
+        ldr r1, =nn_doy_tab @ r1 is the lookup table addr (rT)
 
-        add r3, r0, r1 @ r3 = address of this row again
-        add r3, r3, #2 @ + 2 bytes: this row's cos
-        ldrsh r3, [r3] @ r3 = cos
-        strh r3, [r6, #12] @ scratch[6] = x[6]
+        add r3, r0, r1 @ r3 = rH + rT, address of this row's sin
+        ldrsh r3, [r3] @ get the integer at addr r3, r3 = sin
+        strh r3, [r6, #10] @ store into scratch, scratch[5] = x[5]
 
-@ ---- The three layers -------------------------------------------------------
-@ Byte offsets: header 5 words = 10, x 7 words = 14, h1 16 words = 32.
+        @ x[6]
+        add r3, r0, r1 @ could save 1 instr given 1 more register
+        add r3, r3, #2 @ rT + rH + 2
+        ldrsh r3, [r3] @ get the integer at addr r3, r3 = cos
+        strh r3, [r6, #12] @ store into scratch, scratch[6] = x[6]
 
-        @ Layer 1: 7 -> 16, ReLU
-        mov r0, r6 @ in  = scratch (x)
-        add r1, r4, #10 @ W1  = weights + 10 (skip the 5-word header)
-        add r2, r6, #14 @ out = scratch + 14 (h1, right after x)
-        ldr r3, =0x00011007 @ n_in = 7, n_out = 16, ReLU on
-        bl dense_layer
+        @ r4 = weights, r5 = pearson, r6 = scratch
+        @ first dense layer requires r0 = scratch, r1 = weights + 10, r2 = scratch + 14
+        mov r0, r6 @ set r0 = scratch
+        add r1, r4, #10 @ set r1 = weights + 10, 2 * 5 (header)
+        add r2, r6, #14 @ set r2 = scratch + 14, 2 * 7 (input vector x)
+        ldr r3, =0x00011007 @ layer 1: n_in = 7, n_out = 16, ReLU on, all in packed format
+        bl dense_layer @ call dense layer
 
-        @ Layer 2: 16 -> 8, ReLU
-        add r0, r6, #14 @ in  = h1
-        add r1, r4, #266 @ W2  = weights + 2 * (5 header + 7 * 16 W1 + 16 b1)
-        add r2, r6, #46 @ out = scratch + 46 (h2, right after h1: 14 + 32)
-        ldr r3, =0x00010810 @ n_in = 16, n_out = 8, ReLU on
-        bl dense_layer
+        add r0, r6, #14 @ 2 * 7 (input vector x), skip over the input, start at the first layer's outputs
+        add r1, r4, #266 @ 2 (halfword) * (5 (header) + 7 (n_in) * 16 (n_out) + 16 (b1)) = 266
+        add r2, r6, #46 @ 2 * (7 (input vector x) + 16 (n_out)), skip over the output from last layer and go into empty scratch.
+        ldr r3, =0x00010810 @ layer 2: n_in = 16, n_out = 8, ReLU on
+        bl dense_layer @ call dense layer
 
-        @ Layer 3: 8 -> 1, no ReLU
-        add r0, r6, #46 @ in  = h2
-        add r1, r4, #538 @ W3  = W2 + 2 * (16 * 8 W2 + 8 b2) = 266 + 272
-        add r2, r6, #62 @ out = scratch + 62 (y, right after h2: 46 + 16)
-        ldr r3, =0x00000108 @ n_in = 8, n_out = 1, ReLU off
-        bl dense_layer
+        add r0, r6, #46 @ skip over last layer's input to its output
+        add r1, r4, #538 @ W + 266 (from W1) + 2 (halfword) * (8 (n_out) * 16 (n_in) + 8 (bias or n_out)) = 538
+        add r2, r6, #62 @ 46 + 16 (from previous layer's output, also n_in)
+        ldr r3, =0x00000108 @ layer 3: n_in = 8, n_out = 1, ReLU off
+        bl dense_layer @ call dense layer
 
-@ ---- Output scaling: gap10 = ((y * KO) >> 16) + MO10 ------------------------
-        ldrsh r0, [r6, #62] @ r0 = y
-        mov r1, #371 @ r1 = KO
-        mul r0, r0, r1 @ y * KO
+		@ output scaling gap10 = ((y * KO) >> 16) + MO10
+        ldrsh r0, [r6, #62] @ load the value into r0 at scratch + 62 (y), r0 = y
+        mov r1, #371 @ load KO into r1
+        mul r0, r0, r1 @ y * KO (r1)
         asr r0, r0, #16 @ (y * KO) >> 16
-        add r0, r0, #6 @ + MO10 = gap10, already in r0 for the return
+        add r0, r0, #6 @ (y * KO) >> 16 + MO10, return value already in r0
 
-        pop {r4-r6, pc} @ restore r4-r6 and return
+
+        pop {r4-r6, pc} @ restore these registers
         .size nn_predict, . - nn_predict
 
 
@@ -227,12 +237,12 @@ nn_predict:
 @ Changes r2. Only nn_predict calls it, and nn_predict has no data in r2 then.
 @ =============================================================================
 clamp:
-        ldr r2, =-8192 @ r2 = -8192 (cmp can't take this as an immediate)
-        cmp r0, #8192 @ above 8192?
-        it gt
-        movgt r0, #8192 @ yes: r0 = 8192
-        cmp r0, r2 @ below -8192?
-        it lt
-        movlt r0, r2 @ yes: r0 = -8192
+        ldr r2, =-8192 @ r2 is free to use here
+        cmp r0, #8192 @ > 8192 ?
+        it gt @ greater than
+        movgt r0, #8192 @ set r0 to 8192
+        cmp r0, r2 @ < -8192?
+        it lt @ less than
+        movlt r0, r2 @ set r0 to -8192
         bx lr
         .end
