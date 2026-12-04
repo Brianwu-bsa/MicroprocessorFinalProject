@@ -88,7 +88,7 @@ neuron_loop:
         mov r7, r11 @ set input_counter = n_in, decremented later
 input_loop:
         ldrsh r8, [r3], #2 @ x[i]
-        ldrsh r9, [r4], #2
+        ldrsh r9, [r4], #2 @ W[o][i]
         mla r6, r8, r9, r6 @ r6 (acc) = r8 (x) * r9 (w) + r6 (which is the bias in acc)
         subs r7, r7, #1 @ decrement and set the flags
         bne input_loop @ if not 0, loop back to input_loop and continue mla
