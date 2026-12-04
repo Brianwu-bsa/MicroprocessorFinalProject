@@ -7,6 +7,9 @@ nn_pc_test.exe
 # MCUXpresso build output
 firmware/heat_island/Debug/
 firmware/heat_island/Release/
+# MCUXpresso per-machine files (indexer cache and debug-probe launch config)
+firmware/heat_island/.settings/language.settings.xml
+firmware/heat_island/*.launch
 # Brian's local milestone copies (kept on disk, not on GitHub)
 firmware/milestones/
 # Python virtual environment (uv venv)
