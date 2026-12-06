@@ -6,9 +6,9 @@
  *
  * The main loop sees sample_ready == 1, clears it, and takes one sample.
  *
- * PIT_READY: 0 until Shub's handler works. While it's 0, pit_init() is not
- * called and the main loop times its samples with the CPU cycle counter
- * instead. Shub sets it to 1 in issue step 4.
+ * PIT_READY: 1 = samples are timed by the PIT interrupt (Shub's handler).
+ * Set it to 0 to skip pit_init() and time samples with the CPU cycle counter
+ * instead (the fallback used before the handler was written).
  *
  * GenAI declaration: this file was written with Claude (Anthropic).
  */
@@ -17,7 +17,7 @@
 
 #include <stdint.h>
 
-#define PIT_READY         0
+#define PIT_READY         1
 #define SAMPLE_PERIOD_MS  2000
 
 extern volatile uint8_t sample_ready;   /* defined in pit.c */
