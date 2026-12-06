@@ -4,25 +4,46 @@ SEH500 (Microprocessors) final project, Fall 2026. Brian Wu and Shubkarman.
 
 A FRDM-K64F board with a temperature and humidity sensor measures one city block. Pearson Airport's weather arrives from a laptop over serial. A small neural network, written in ARM assembly, predicts how much warmer than Pearson the block *should* be right now. If the block is clearly hotter than that, the board flags it as a hot spot and turns the LED red.
 
-## Who writes what
+## Who wrote what
 
-These are the parts we can choose to write ourselves, ranked from easiest to hardest. The professor asks about the code we wrote, so each of us owns one assembly block.
+**In short: Brian wrote the neural network in assembly, Shub wrote the LED driver and the PIT interrupt handler in assembly, and everything else was written with AI (Claude, by Anthropic).** Every file says the same in its header comment.
 
-| Rank | Part | Language | Owner | Why it's this hard |
-|---|---|---|---|---|
-| 1 (easiest) | Main loop: hot-spot decision | C | AI (Claude) | One subtraction and one comparison, but it needs the other parts done first |
-| 2 | C reference version of the network (for checking and speed comparison) | C | AI (Claude) | Three nested loops, written straight from `model.h` |
-| 3 | PC sender script (weights + Pearson samples) | Python | AI (Claude) | pyserial plus building packet bytes |
-| 4 | Serial receive: RX interrupt handler, ring buffer, packet parser, XOR checksum | C | AI (Claude) | A state machine, but easy to debug with `printf` in C |
-| 5 | DHT20 sensor driver over I2C | C | AI (Claude) | Short code, but wiring and pull-up problems are hard to spot |
-| 6a | PIT interrupt handler: clear the flag, set `sample_ready` (`pit_handler.s`). The PIT setup (`pit.c`) is AI-written C | Assembly | Shub | Lab 6's handler, written with Lab 7's register writes |
-| 6b | RGB LED driver: `led_init`, `led_set(color)` (clock gate, pin mux, direction, active low) | Assembly | Shub | Lab 7 extended to three colours and one argument; if a register is wrong, nothing happens and there's no error |
-| 7 | Neural network inference: input scaling, 3 dense layers, ReLU, output scaling | Assembly | Brian | The biggest block (about 100 lines), but it's pure math, and `test_vectors.csv` shows which layer is wrong |
-| 8 (hardest) | UART register setup (clock gate, pin mux, baud rate, NVIC) | Assembly | Dropped: C via the SDK | One wrong register bit and nothing works at all, with no error. |
+### Written by us
 
-The assignment asks for 100 lines of assembly for the project as a whole, not per person. It can be split across functions as long as it forms one functional block.
+| Who | File | What it does | AI part of the file |
+|---|---|---|---|
+| **Brian** | `firmware/heat_island/source/nn.s` | Neural network inference: input scaling, 3 dense layers, ReLU, output scaling (104 instruction lines) | Header comment blocks (file header, memory map, function headers) by Claude; Claude also fixed typos in Brian's comments. **All instructions and inline comments are Brian's.** |
+| **Shub** | `firmware/heat_island/source/led.s` | RGB LED driver: `led_init`, `led_set(color)` | Header comment blocks (register table, pseudocode) by Claude. **All instructions and inline comments are Shub's.** |
+| **Shub** | `firmware/heat_island/source/pit_handler.s` | PIT interrupt handler: clears the flag, sets `sample_ready` | Header comment blocks and the one `dsb` line by Claude. **All other instructions and inline comments are Shub's.** |
 
-> **Notice:** every part not claimed by Brian or Shub in this table (including any "Open" row nobody takes) will be written with AI assistance (Claude), as the course allows. The model training and export scripts are AI-written too. Each AI-assisted file says so in its header comment (in Brian's and Shub's files: the header blocks were written by Claude, the instructions are theirs), and the report lists them in the GenAI declaration.
+**Also ours:** the project idea. Shub found the urban heat island problem through the UN SDGs. Brian chose a neural network on the microcontroller. We both tested everything on the board.
+
+### Written with AI (Claude)
+
+We reviewed, built and tested all of these on the board.
+
+| Folder | Files | What they do |
+|---|---|---|
+| `firmware/heat_island/source/` | `main.c`, `main.h` | Start-up and the run-mode switch (real program or a test program) |
+| | `app.c`, `app.h` | The main loop: hot-spot decision, LED colour, result packets |
+| | `serial.c`, `serial.h`, `packet.c`, `packet.h`, `shared.h` | UART receive interrupt, ring buffer, packet parser and the shared buffers |
+| | `dht20.c`, `dht20.h` | DHT20 sensor driver over I2C |
+| | `pit.c`, `pit.h` | PIT timer setup (Shub's handler is the interrupt it calls) |
+| | `led.h`, `nn.h` | C prototypes for Shub's and Brian's assembly |
+| | `nn_ref.c`, `nn_ref_o2.c`, `nn_bench.c`, `nn_bench.h`, `nn_test.c`, `nn_test.h`, `nn_test_main.c` | C version of the network, cycle-count benchmark, and the 22-row test that checks `nn.s` |
+| | `hw_tests.c` | Test programs for the LED, the PIT and the sensor wiring |
+| | `nn_tables.c`, `model.h`, `test_vectors.h` | **Generated** by `tools/gen_test_vectors.py` from the trained model |
+| `model/` | `weights.bin`, `model.h`, `scaling.json`, `test_vectors.csv` | **Generated** by `training/train_export.py` |
+| `training/` | `download_eccc.sh`, `analyze.py`, `train_export.py`, `compare_models.py`, `compare_trees.py`, `visualize.py` | Data download, training, export, model comparisons and charts |
+| `tools/` | `pc_sender.py`, `gen_test_vectors.py`, `test_protocol.py`, `nn_pc_test.c`, `packet_pc_test.c` | PC sender, test-vector generator, PC-side tests |
+| `docs/` | `gap_overview.png`, `network.png` | Charts made by `training/visualize.py` |
+| (repo root) | `README.md` | This file |
+
+### Not written by us or by AI
+
+`firmware/heat_island/board/`, `drivers/`, `device/`, `startup/`, `utilities/`, `component/`, `CMSIS/` and `source/semihost_hardfault.c` were generated by the MCUXpresso project wizard (NXP SDK, NXP copyright).
+
+**Assembly requirement:** the course asks for 100 lines of assembly for the project as a whole, as one functional block. `nn.s` is that block on its own (104 instruction lines). The LED driver and the PIT handler are extra assembly.
 
 ## Contents
 
@@ -36,9 +57,8 @@ The assignment asks for 100 lines of assembly for the project as a whole, not pe
 8. [Shared memory contract](#shared-memory-contract)
 9. [Firmware setup (MCUXpresso)](#firmware-setup-mcuxpresso)
 10. [Course requirements checklist](#course-requirements-checklist)
-11. [Plan and timeline](#plan-and-timeline)
-12. [Open questions](#open-questions)
-13. [References](#references)
+11. [Repo layout](#repo-layout)
+12. [References](#references)
 
 ## The problem
 
@@ -173,6 +193,41 @@ Sine and cosine together let the network know that 23:00 is next to 00:00, and D
 
 We also tried 7-8-1, 7-16-1, 7-8-8-1 and 7-32-16-1. All landed between 0.607 and 0.620 °C, so 7-16-8-1 is a middle size, big enough to be interesting in assembly and small enough to fit easily.
 
+### Why a neural network and not a decision tree?
+
+**The network gives the best accuracy for its size.** No tree that fits in the same memory comes close. The only models that match it are 100 to 3,600 times bigger.
+
+`training/compare_trees.py` gives every model the same 7 inputs and the same split (train 2014–2022, test 2024–25, 17,505 test hours). "Size" counts the numbers the board would have to store: weights for the network, and 5 numbers per node for trees (feature, threshold, two child links, value).
+
+| Model | Average error (°C) | False hot-spot alarms | Size (numbers) |
+|---|---|---|---|
+| **Neural network 7-16-8-1 (what the board runs)** | **0.618** | **4.4 %** | **273** |
+| Decision tree, same size as the network | 0.664 | 5.2 % | 275 |
+| Decision tree, best depth (8) | 0.645 | 4.8 % | 2,285 |
+| Decision tree, no depth limit | 0.679 | 5.6 % | 30,055 |
+| Random forest, 100 trees | 0.618 | 4.4 % | 993,750 |
+| Gradient-boosted trees, 100 trees | 0.614 | 4.5 % | 30,500 |
+
+**What the table shows:**
+
+- **A single tree is worse at every size.** The gap depends smoothly on temperature, humidity, wind, hour and season all at once. A tree cuts that into boxes with one constant value each, so it needs many boxes to get close and it overfits when it gets them (the unlimited tree is the worst).
+- **Forests and boosted trees only catch up by being huge.** The random forest ties the network with about 3,600 times the numbers: about 2 MB as int16, more than the K64F's 1 MB of flash. Boosted trees are 0.004 °C better (less than one sensor step of 0.1 °C) with 112 times the numbers.
+- **The network's cost is fixed and small.** 273 multiply-adds every time, in 22.6 µs. It needs no float hardware and runs the same steps for every input.
+- **New weights over serial.** The board can take a retrained network as one 556-byte `'W'` packet. A tree has a different shape every time it's retrained, so the firmware would need a new layout each time.
+
+### Why not a time-series model?
+
+**Short answer: the clock inputs tell the network *when* it is, but not what the weather has been *doing*.** A time-series model would see the last few hours too. We tested two versions (`training/compare_trees.py`, same test hours):
+
+| Network inputs | Average error (°C) | False hot-spot alarms | Weights |
+|---|---|---|---|
+| Our 7 inputs (now) | 0.618 | 4.4 % | 273 |
+| + Pearson's last 3 hours (temperature change over 1 h and 3 h, 3-hour average wind) | 0.565 | 3.2 % | 321 |
+| + the block's own gap 1 hour ago | 0.460 | 1.9 % | 289 |
+
+- **Pearson's history helps** (about 9 % lower error). It shows things the clock can't, like a cold front passing or how fast the evening is cooling. This is our main item for future work: it needs 3 more inputs and the PC sender keeping a few hours of history. We found this after the network, serial packet and assembly input layer were built and tested, so it stays as future work.
+- **The block's own history must not be an input,** even though its error looks lowest. The network would learn "the block is about as warm as it was an hour ago". A block that stays hot would then become its own "normal", and the alarm would switch itself off during exactly the heat waves we want to catch. The network has to predict normal from Pearson and the clock only, so the block's reading can be judged against it.
+
 **Exported files** (in `model/`, made by `training/train_export.py`):
 
 | File | Contents |
@@ -247,7 +302,7 @@ gcc -DNN_TEST_PC -I firmware/heat_island/source tools/nn_pc_test.c firmware/heat
 
 ## Firmware setup (MCUXpresso)
 
-**One person (Brian) creates the project once and commits it. The other person imports it.** Steps marked *(Lab N)* are the same as in that lab; steps marked *(unverified)* haven't been tried yet.
+**One person (Brian) creates the project once and commits it. The other person imports it.** Steps marked *(Lab N)* are the same as in that lab.
 
 ### A. The project (done)
 
@@ -261,7 +316,7 @@ gcc -DNN_TEST_PC -I firmware/heat_island/source tools/nn_pc_test.c firmware/heat
 ### B. Import the project (Shub)
 
 1. `git pull`.
-2. In MCUXpresso: **File → Import… → General → Existing Projects into Workspace**. *(unverified)*
+2. In MCUXpresso: **File → Import… → General → Existing Projects into Workspace**.
 3. Root directory: the repo's `firmware` folder. Tick `heat_island`. **Don't tick "Copy projects into workspace"**, so you keep editing the repo's files.
 
 Brian: if your MCUXpresso workspace has its own copy of `heat_island`, delete that copy from the workspace (**not** from disk) and import the repo's one the same way.
@@ -275,7 +330,7 @@ Brian: if your MCUXpresso workspace has its own copy of `heat_island`, delete th
 
 ### D. The PIT (no ConfigTools needed)
 
-**The PIT is set up in code, not in ConfigTools:** `pit_init()` in `pit.c` sets channel 0 to 2000 ms, turns its interrupt on and starts it. Shub's `PIT0_IRQHandler` in `pit_handler.s` clears the flag and sets `sample_ready`. Once that works, `PIT_READY` in `pit.h` goes to 1 (issue step 4).
+**The PIT is set up in code, not in ConfigTools:** `pit_init()` in `pit.c` sets channel 0 to 2000 ms, turns its interrupt on and starts it. Shub's `PIT0_IRQHandler` in `pit_handler.s` clears the flag and sets `sample_ready`. `PIT_READY` in `pit.h` is 1. Setting it to 0 skips the PIT and times samples with the CPU cycle counter instead (the fallback we used before the handler was written).
 
 **Nobody needs ConfigTools for this project.** If someone runs it anyway, commit right after: it regenerates `pin_mux.c` and `peripherals.c`, and two people regenerating them at once causes merge conflicts.
 
@@ -289,8 +344,6 @@ Brian: if your MCUXpresso workspace has its own copy of `heat_island`, delete th
    - `python tools/pc_sender.py COM5 --temp 22 --doy 200 --hour 21` sends the weights, then "Pearson is 22.0 °C on a July evening" every 10 s. **Use a summer day for the indoor demo:** room temperature in December is outside the training data, and the network then expects the block to be about 2 °C *cooler* than Pearson, so everything looks like a hot spot. On a July evening at 22 °C it expects +0.1 °C, which is realistic.
    - `python tools/pc_sender.py COM5 --replay` replays the 22 real hours from `model/test_vectors.csv` instead.
 5. The LED turns from blue to green after the first sample. **Warm the sensor with your hand:** after a sample or two it turns red, and the sender prints `HOT SPOT`.
-
-Until Shub's PIT works (`PIT_READY 0` in `pit.h`), the main loop times its samples with the CPU cycle counter, so everything else can be tested already. Until his `led.s` is done, the LED stays dark; the sender's output shows the same results.
 
 **No sensor yet?** Set `SIMULATE_SENSOR` to 1 in `app.h`. The board then fakes a block temperature around the network's expected value, from −1.0 to +3.5 °C, so the results cycle normal → hot spot → normal. Commit it as 0.
 
@@ -318,39 +371,19 @@ Until Shub's PIT works (`PIT_READY 0` in `pit.h`), the main loop times its sampl
 | Report (1500 words max), code on GitHub, slides | Due Mon Dec 7, 11:59 PM |
 | 5-minute presentation with live demo | Dec 8 or Dec 11 |
 
-## Plan and timeline
-
-| Date | Work |
-|---|---|
-| Mon Nov 23 | Train, quantize and export the model (done) |
-| Wed Nov 25 | DHT20 over I2C, readings printed over UART |
-| Thu Nov 26 | PIT timer, UART packets, LED |
-| Sat Nov 28 | Assembly dense layer, plus the C reference |
-| Sun Nov 29 | Assembly input scaling; match the test vectors |
-| Mon Nov 30 | Integrate: weights over serial, full loop (subtraction → table → network) |
-| Tue Dec 1 | Test on held-out data; cycle counts, assembly vs C |
-| Wed Dec 2 | Demo build and bug-fix buffer |
-| Sat Dec 5 | Report draft and slides |
-| Sun Dec 6 | GitHub cleanup, demo rehearsal |
-| Mon Dec 7 | Final review and submit |
-
-**Demo idea:** the laptop replays real past Pearson hours. Warm the sensor with a hand or a hair dryer and the LED goes red; cool it with an ice pack and it goes back to green.
-
-**Planned repo layout:**
+## Repo layout
 
 ```
-firmware/     MCUXpresso project: C sources and the two .s assembly files
-model/        Exported weights, scaling constants and test vectors
-training/     Python: data download, training and export
-tools/        Python: PC sender for weights and Pearson samples
-docs/         Charts, diagrams and the report
+firmware/heat_island/   MCUXpresso project; our code is in source/ (nn.s, led.s, pit_handler.s and the C files)
+model/                  Exported weights, scaling constants and test vectors
+training/               Python: data download, training, export and model comparisons
+tools/                  Python and C: PC sender, test-vector generator, PC-side tests
+docs/                   Charts
 ```
 
-## Open questions
+**Python:** the PC sender needs only `pyserial` (`tools/requirements.txt`). The training scripts also need `numpy`, `pandas` and `scikit-learn`, and the ECCC data from `training/download_eccc.sh`.
 
-- Which day is our in-class presentation, Dec 8 or Dec 11?
-- Does the professor expect *each* partner to write assembly, or just the project as a whole?
-- What sample period should the PIT use for the demo (for example every 2 seconds), and what threshold makes a good demo?
+**Demo:** the laptop sends a July evening (or replays real past Pearson hours). Warm the sensor with a hand and the LED goes red; let it cool and it goes back to green.
 
 ## References
 

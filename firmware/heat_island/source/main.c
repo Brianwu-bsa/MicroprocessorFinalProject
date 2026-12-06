@@ -25,8 +25,8 @@
 int main(void)
 {
     /* Same start-up as the MCUXpresso wizard's main. BOARD_InitBootPeripherals()
-     * runs whatever ConfigTools sets up (nothing yet: every peripheral is set
-     * up in code). */
+     * runs whatever ConfigTools sets up (nothing: every peripheral is set up
+     * in code). */
     BOARD_InitBootPins();
     BOARD_InitBootClocks();
     BOARD_InitBootPeripherals();
