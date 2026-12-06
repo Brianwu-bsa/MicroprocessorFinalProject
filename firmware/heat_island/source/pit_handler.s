@@ -38,11 +38,13 @@
         .global PIT0_IRQHandler
         .type PIT0_IRQHandler, %function
 PIT0_IRQHandler:
-        @ TODO 4a: clear the PIT flag: write 1 to PIT_TFLG0
-        @          (ldr the address, mov 1, str - like the LED registers)
+        ldr r0, =0x4003710C     @ Clearing pit interrupt flag
+        mov r1, #1
+        str r1, [r0]
 
-        @ TODO 4b: sample_ready = 1
-        @          (ldr r0, =sample_ready gives its address; then mov 1, strb)
+        ldr r0, =sample_ready   @ C variable to store 1 byte
+        mov r1, #1
+        strb r1, [r0]
 
         dsb @ wait for the writes to finish before returning (given, don't remove)
         bx lr @ return from the interrupt
