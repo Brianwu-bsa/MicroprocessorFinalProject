@@ -342,7 +342,7 @@ Brian: if your MCUXpresso workspace has its own copy of `heat_island`, delete th
 3. **Run the program:** `RUN_MODE` = `RUN_APP`, Debug, then **close the serial terminal** (only one program can open the COM port).
 4. **Start the PC sender** from the repo root (`pip install pyserial` once):
    - `python tools/pc_sender.py` lists the serial ports.
-   - `python tools/pc_sender.py COM5 --temp 22 --doy 200 --hour 21` sends the weights, then "Pearson is 22.0 °C on a July evening" every 10 s. **Use a summer day for the indoor demo:** room temperature in December is outside the training data, and the network then expects the block to be about 2 °C *cooler* than Pearson, so everything looks like a hot spot. On a July evening at 22 °C it expects +0.1 °C, which is realistic.
+   - `python tools/pc_sender.py COM5 --temp 25 --doy 200 --hour 21` sends the weights, then "Pearson is 25.0 °C on a July evening" every 10 s. **Use a summer day for the indoor demo:** room temperature in December is outside the training data, and the network then expects the block to be about 2 °C *cooler* than Pearson, so everything looks like a hot spot. On a July evening at 25 °C it expects -0.2 °C, so the LED turns red above about 26.3 °C: a 23–24 °C room stays green, and breathing on the sensor (27 °C+) turns it red.
    - `python tools/pc_sender.py COM5 --replay` replays the 22 real hours from `model/test_vectors.csv` instead.
 5. The LED turns from blue to green after the first sample. **Warm the sensor with your hand:** after a sample or two it turns red, and the sender prints `HOT SPOT`.
 
