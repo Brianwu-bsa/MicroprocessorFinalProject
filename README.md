@@ -34,9 +34,10 @@ We reviewed, built and tested all of these on the board.
 | | `hw_tests.c` | Test programs for the LED, the PIT and the sensor wiring |
 | | `nn_tables.c`, `model.h`, `test_vectors.h` | **Generated** by `tools/gen_test_vectors.py` from the trained model |
 | `model/` | `weights.bin`, `model.h`, `scaling.json`, `test_vectors.csv` | **Generated** by `training/train_export.py` |
-| `training/` | `download_eccc.sh`, `analyze.py`, `train_export.py`, `compare_models.py`, `compare_trees.py`, `visualize.py` | Data download, training, export, model comparisons and charts |
+| `training/` | `download_eccc.sh`, `analyze.py`, `train_export.py`, `compare_models.py`, `compare_trees.py`, `visualize.py`, `report_figures.py` | Data download, training, export, model comparisons and charts |
 | `tools/` | `pc_sender.py`, `gen_test_vectors.py`, `test_protocol.py`, `nn_pc_test.c`, `packet_pc_test.c` | PC sender, test-vector generator, PC-side tests |
 | `docs/` | `gap_overview.png`, `network.png` | Charts made by `training/visualize.py` |
+| | `fig_gap_heatmap.png`, `fig_week.png`, `fig_false_alarms.png` | Report figures made by `training/report_figures.py` |
 | (repo root) | `README.md` | This file |
 
 ### Not written by us or by AI
