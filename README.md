@@ -1,6 +1,6 @@
 # Block Temperature: an urban heat island node on the FRDM-K64F
 
-SEH500 (Microprocessors) final project, Fall 2026. Brian Wu and Shubkarman.
+SEH500 (Microprocessors) final project, Fall 2026. Brian Wu and Shubhkarman.
 
 A FRDM-K64F board with a temperature and humidity sensor measures one city block. Pearson Airport's weather arrives from a laptop over serial. A small neural network, written in ARM assembly, predicts how much warmer than Pearson the block *should* be right now. If the block is clearly hotter than that, the board flags it as a hot spot and turns the LED red.
 
