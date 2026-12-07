@@ -12,7 +12,7 @@ A FRDM-K64F board with a temperature and humidity sensor measures one city block
 
 | Who | File | What it does | AI part of the file |
 |---|---|---|---|
-| **Brian** | `firmware/heat_island/source/nn.s` | Neural network inference: input scaling, 3 dense layers, ReLU, output scaling (104 instruction lines) | Header comment blocks (file header, memory map, function headers) by Claude; Claude also fixed typos in Brian's comments. **All instructions and inline comments are Brian's.** |
+| **Brian** | `firmware/heat_island/source/nn.s` | Neural network inference: input scaling, 3 dense layers, ReLU, output scaling (104 instruction lines) | Header comment blocks (file header, memory map, function headers) by Claude. **All instructions and inline comments are Brian's.** |
 | **Shub** | `firmware/heat_island/source/led.s` | RGB LED driver: `led_init`, `led_set(color)` | Header comment blocks (register table, pseudocode) by Claude. **All instructions and inline comments are Shub's.** |
 | **Shub** | `firmware/heat_island/source/pit_handler.s` | PIT interrupt handler: clears the flag, sets `sample_ready` | Header comment blocks and the one `dsb` line by Claude. **All other instructions and inline comments are Shub's.** |
 
