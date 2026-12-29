@@ -4,6 +4,10 @@ SEH500 (Microprocessors) final project, Fall 2026. Brian Wu and Shubhkarman.
 
 A FRDM-K64F board with a temperature and humidity sensor measures one city block. Pearson Airport's weather arrives from a laptop over serial. A small neural network, written in ARM assembly, predicts how much warmer than Pearson the block *should* be right now. If the block is clearly hotter than that, the board flags it as a hot spot and turns the LED red.
 
+<img src="docs/board.jpg" alt="FRDM-K64F board wired to a DHT20 temperature sensor, with its LED lit green" width="500">
+
+*The green LED means the block is about as warm as the network expects. Red means it's a hot spot.*
+
 ## Results
 
 | Version of the network | Clock cycles per prediction |
@@ -13,6 +17,9 @@ A FRDM-K64F board with a temperature and humidity sensor measures one city block
 | C, compiled with -O0 | 13,786 |
 
 The assembly matches the C version exactly on all 22 test rows. The C version and the benchmark code were written with AI.
+
+![Block diagram of the firmware, with the hand-written assembly shaded](docs/block_diagram.png)
+
 ## Who wrote what
 
 **In short: Brian wrote the neural network in assembly, Shub wrote the LED driver and the PIT interrupt handler in assembly, and everything else was written with AI (Claude, by Anthropic).** Every file says the same in its header comment.
